@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 
+# Print the supported options for both help requests and argument errors.
 usage() {
     echo "Usage: $0 [--name HOSTNAME] [--details | --output FILE] [--reregister]"
 }
 
+# Default to this machine's hostname; optional flags select the lookup name and
+# where (if anywhere) to print the full report.
 name=$(hostname 2>/dev/null) || { echo "ERROR: Could not determine the hostname."; exit 1; }
 details=false
 output=
@@ -26,6 +29,7 @@ while (($#)); do
     esac
 done
 
+# Restrict names to DNS hostname characters before passing them to dig.
 if [[ ! $name =~ ^[a-zA-Z0-9_.-]+$ || $name == -* ]]; then
     echo "ERROR: Invalid hostname: $name"
     exit 2
@@ -35,6 +39,7 @@ if $details && [[ -n $output ]]; then
     exit 2
 fi
 
+# Print registration guidance on every exit path, but never execute it.
 if $reregister; then
     trap 'echo "To request DHCP/DNS registration where supported, run:"; echo "  sudo dhclient -v <interface>"' EXIT
 fi
@@ -72,6 +77,8 @@ normalize_ip() {
     printf '\n'
 }
 
+# Read assigned global-scope addresses, excluding unusable or non-routable ones
+# even if an interface reports an unusual scope.
 if ! addresses=$(ip -o address show scope global 2>&1); then
     echo "ERROR: Could not enumerate local IP addresses: $addresses"
     exit 1
@@ -94,6 +101,8 @@ if ((${#local_ips[@]} == 0)); then
     exit 1
 fi
 
+# Query both address families. Follow CNAMEs with a bounded chain to prevent
+# loops, and honor the host's configured DNS search domains for short names.
 dns_ips=()
 errors=()
 status=0
@@ -131,6 +140,8 @@ if ((status == 0 && ${#dns_ips[@]} == 0)); then
     errors+=("ERROR: DNS returned no A or AAAA addresses for $name.")
     status=1
 fi
+# Every returned DNS address must be assigned locally; extra local addresses
+# without DNS records are permitted.
 for address in "${dns_ips[@]}"; do
     normalized=$(normalize_ip "$address")
     found=false
@@ -144,6 +155,7 @@ for address in "${dns_ips[@]}"; do
 done
 if ((${#errors[@]})); then printf '%s\n' "${errors[@]}"; fi
 
+# Keep diagnostic errors on stdout even when the detailed report goes to a file.
 report() {
     printf 'Hostname: %s\n' "$name"
     printf 'Local IP addresses:\n'
